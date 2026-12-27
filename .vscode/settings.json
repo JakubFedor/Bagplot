@@ -1,0 +1,9 @@
+{
+    "python-envs.defaultEnvManager": "ms-python.python:conda",
+    "python-envs.defaultPackageManager": "ms-python.python:conda",
+    "r.rpath.windows": "C:\\Program Files\\R\\R-4.4.3\\bin\\x64\\R.exe",
+    "r.rterm.windows": "C:\\Program Files\\R\\R-4.4.3\\bin\\x64\\Rterm.exe",
+    "terminal.integrated.env.windows": {
+        "RSTUDIO_PANDOC": "C:/Program Files/RStudio/resources/app/bin/quarto/bin/tools"
+    }
+}

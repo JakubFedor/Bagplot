@@ -14,8 +14,11 @@ dependencies:
   - pillow
   - geopandas
   - shapely
+  - requests
   - rpy2
   - ipykernel
+  - jupyter
+  - notebook
   - nbformat>=4.2.0
   - pip 
   - pip:

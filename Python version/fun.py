@@ -25,32 +25,41 @@ devtools=importr('devtools')
 ahd=importr('sphericalDepth')
 
 #Defining function t, this will be used later to estimate the parameter kappa and
+# the loop multiplying factor. Returns the cosine threshold for a spherical cap
+# containing probability mass `a` under a von Mises-Fisher distribution with
+# concentration parameter `k`.
 def t(k,a=0.99):
+    # Extract scalar float in case fsolve passes a 1-element numpy array
     k = float(np.asarray(k).reshape(-1)[0])
 
+    # Limiting case k -> 0 corresponds to the uniform distribution on the unit sphere
     if k == 0:
         return 1 - 2 * a
 
     return (np.log((1 - a) * np.exp(2 * k) + a) - k) / k
 
 
-#Definitions of distance metrics.
+#Definitions of distance metrics on the unit sphere.
 def arcdist(x,y):
+    # Geodesic (great-circle) angle in radians between unit vectors x and y
     return np.arccos(np.dot(x,y))
 def cosdist(x,y):
+    # Cosine distance: 1 - cos(theta)
     return 1-np.dot(x,y)
 def chorddist(x,y):
+    # Euclidean (chord) distance between two points on the unit sphere
     return np.sqrt(2*(1-np.dot(x,y)))
 
 
 #Definition of the eqautions to be solved to estimate kappa.
+# Each equation equals zero when the 50% (a=0.5) reference-distribution distance matches `d`.
 def arceq(k,d):
     return arccos(t(k,a=0.5))-d
 def coseq(k,d):
     return 1-t(k,a=0.5)-d
 def chordeq(k,d):
     return np.sqrt(2*(1-t(k,a=0.5)))-d
-#Defining functions for the estimation for kappa.
+#Defining functions for the estimation for kappa via numerical root-finding (initial guess k=1).
 def kappaarc(d):
     return scipy.optimize.fsolve(arceq,1,args=(d,))[0]
 def kappacos(d):
@@ -59,6 +68,7 @@ def kappachord(d):
     return scipy.optimize.fsolve(chordeq,1,args=(d,))[0]
 
 #Defining functions that calculate the multiplying factor, given the estimate of kappa
+# (ratio of the `a`-quantile distance to the 50% median distance).
 def arcMF(k,a=0.99):
     return np.arccos(t(k,a))/np.arccos(t(k,1/2))
 def cosMF(k,a=0.99):
@@ -72,6 +82,7 @@ def chordMF(k,a=0.99):
 # like to lie in the loop (given the reference distribution)
 
 def MF(points, a=0.99, dist="arc"):
+    # Transfer point coordinates to R and compute normalized angular halfspace depth (ahD)
     x=FloatVector(points[:,0])
     y=FloatVector(points[:,1])
     z=FloatVector(points[:,2])
@@ -81,10 +92,12 @@ def MF(points, a=0.99, dist="arc"):
     robjects.r("coords=cbind(x,y,z)")
     pointdepths=robjects.r("ahD(coords,rep(1,length(x)))/length(x)")
     pointdepths=np.asarray(pointdepths)
+    # Identify points belonging to the bag (depth at least the median depth)
     dictdepths=dict(zip(pointdepths, points))
     med=np.median(pointdepths)
     bagdepth=[depth for depth in pointdepths if depth>=med]
     bagpoints=pd.DataFrame([dictdepths[key] for key in bagdepth]).to_numpy()
+    # Estimate kappa from the maximal distance within the bag and compute the multiplying factor
     if dist == "arc":
         maxd=max([arcdist(point,mid) for point in bagpoints])
         return arcMF(kappaarc(maxd),a)[0]
@@ -192,7 +205,7 @@ def ortho_matrix(v1):
 
     # Get the index of the standard basis vector that is "most orthogonal" to u1
     # (i.e., has the smallest absolute dot product)
-    temp_vector_index = np.argmin(dot_products)    dot_products <- abs(standard_bases %*% v1)
+    temp_vector_index = np.argmin(dot_products)    
     temp_vector = standard_bases[temp_vector_index]
 
     # 3. Calculate the second orthogonal vector (u2)
@@ -209,6 +222,7 @@ def ortho_matrix(v1):
     # 4. Calculate the third orthogonal vector (u3)
     u3 = np.cross(v1, u2)
 
+    # Columns [u2, u3, v1] form an orthogonal matrix that maps (0, 0, 1) onto v1
     return np.transpose([u2, u3, v1])
 
 #function used to combine images, used in the plotting of the images when savefig=True and  interactive=False
@@ -257,11 +271,13 @@ def combine_images(image_filenames, output_filename, rows, cols, delete_source_i
 
     combined_img = Image.new('RGB', (total_width, total_height), color='white') # White background
 
+    # Paste each loaded image into its corresponding grid cell (row-major order)
     for idx, img in enumerate(images):
         if idx >= rows * cols:
             print(f"Warning: More images provided ({len(images)}) than grid cells ({rows*cols}). Extra images will be ignored.")
             break
 
+        # Compute target grid position and pixel offsets
         row_idx = idx // cols
         col_idx = idx % cols
 

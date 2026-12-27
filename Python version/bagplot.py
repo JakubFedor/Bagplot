@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import geopandas as gpd
 from shapely.geometry import MultiPolygon, Polygon
-import requests
+
 
 
 #Importing packages and making sure that the correct R packages are imported and installed as well.
@@ -139,18 +139,20 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
     datadepth=robjects.r("ahD(data,weights)")
     #finding the depth of the border of the bag
     borderdepth = np.median(datadepth)
+    # Group data points by their depth value to determine the bagplot center (deepest point)
     datadict = dict()
     for key in datadepth:
         datadict[key] = []
         indices = [i for i, x in enumerate(datadepth) if x == key]
         for i in indices:
             datadict[key].append(data[i])
+    # Use the unique deepest point, or the normalized mean if multiple points share the maximal depth
     if len(datadict[max(datadepth)]) == 1:
         mid = datadict[max(datadepth)][0]
     else:
         midmean = np.mean(datadict[max(datadepth)], axis=0)
         mid = midmean / np.linalg.norm(midmean)
-    #generating the grid for plotting the sphere
+    #generating the grid for plotting the sphere (phi: polar angle [0, pi], theta: azimuth [0, 2*pi])
     phi, theta = np.mgrid[0:np.pi:res*1j, 0:2 * np.pi:res*1j]
     x_sphere = np.sin(phi) * np.cos(theta)
     y_sphere = np.sin(phi) * np.sin(theta)
@@ -173,12 +175,13 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
                         rotation_matrix[2, 1] * y_sphere +
                         rotation_matrix[2, 2] * z_sphere)
 
+    # Colorscale mapping surface_colors_data values: 0 = outside loop, 0.5 = loop, 1 = bag
     custom_colorscale = [
         [0, 'lightgrey'],
         [0.5, loopcol],
         [1, bagcol]
     ]
-    #generating the grid used to color the sphere
+    #generating the grid used to color the sphere (evaluate depth row by row in R; 1 = in bag, 0 = outside bag)
     surface_colors_data = x_sphere_rotated.copy()
     for i in range(len(x_sphere)):
         x_spherefv = FloatVector(x_sphere_rotated[i])
@@ -190,10 +193,11 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
         robjects.r("coords=cbind(x,y,z)")
         surface_colors_data[i] = np.where(np.array(robjects.r("ahD(data,weights,coords)")) > borderdepth,
                                           1, 0)
-    #finding the borders of the bag
+    #finding the borders of the bag (for each meridian column, the last row still inside the bag)
     borders = []
     for i in range(len(x_sphere_rotated)):
         borders.append([np.where(surface_colors_data[:, i] == 0)[0][0] - 1, i])
+    # Compute the distance from the center `mid` to every point on the sphere grid
     middist = x_sphere_rotated.copy()
     for i in range(len(x_sphere_rotated)):
         for j in range(len(x_sphere_rotated[i])):
@@ -203,11 +207,12 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
                 middist[i,j]= fun.cosdist([x_sphere_rotated[i, j], y_sphere_rotated[i, j], z_sphere_rotated[i, j]], mid)
             else:
                 middist[i, j] = fun.chorddist([x_sphere_rotated[i, j], y_sphere_rotated[i, j], z_sphere_rotated[i, j]],mid)
-    #finding the maximal distance from the center of the bagplot to the border of the bag
+    #finding the maximal or mean distance from the center of the bagplot to the border of the bag
     if borderdist == "max":
         borderd = max([middist[b[0], b[1]] for b in borders])
     if borderdist == "mean":
         borderd = np.mean([middist[b[0], b[1]] for b in borders])
+    # Estimate kappa from borderd and derive the multiplying factor for the loop
     if dist == "arc":
         factor = fun.arcMF(fun.kappaarc(borderd),a)
     elif dist == "cos":
@@ -219,6 +224,7 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
         return
 
     #changing the grid used to color the sphere (now in addition to bag we can also color the loop)
+    # Along each meridian j, scale the local bag border distance by `factor` to mark the loop (0.5)
     for j in range(len(surface_colors_data)):
         borderd=middist[borders[j][0],borders[j][1]]
         loopd=factor*borderd
@@ -358,7 +364,7 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
                     ),
                         row=row, col=col)
                     # Update scene layout for each subplot
-
+                    # Advance to the next cell in the 2 x 3 subplot grid
                     col += 1
                     if col > 3:
                         col = 1
@@ -488,12 +494,13 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
                             size=25)
                     )
 
-                    fig.write_image(image_names[a], engine="kaleido")
+                    fig.write_image(image_names[a])
                 #combines the images into one pdf file
                 fun.combine_images(image_names, figname, 2, 3)
 
     if geo:
-        #centers for each continent used to find the viewpoints
+        #centers for each continent used to find the viewpoints:
+        # Europe, Asia, Africa, North America, South America, Australia (unit-sphere xyz)
         contcenters_xyz=[[0.5197807100754235, 0.24588422745439137, 0.8181497174250234],
                          [0.033674887449759994, 0.7224104283095965, 0.6906440291675526],
                          [0.9597773801926751, 0.277025506104953, 0.045653580777193926],
@@ -763,7 +770,7 @@ def bagplot(data, weights=None, dist="arc", a=0.99 ,borderdist="mean", res=500, 
                     )
                     #plots the countries outlines
                     fig=plot_continent_outlines_on_sphere(fig)
-                    fig.write_image(image_names[a], engine="kaleido")
+                    fig.write_image(image_names[a])
                 #combines the images into one pdf file
                 fun.combine_images(image_names, figname, 2, 3)
 

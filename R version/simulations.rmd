@@ -5,6 +5,12 @@ date: "`r Sys.Date()`"
 output: html_document
 ---
 
+R equivalent of "Python version/Simulations.ipynb": for kappa = 1, 3, 5 and 0.5, draw 500
+samples of 1000 points from a von Mises-Fisher distribution with mean direction (0, 0, 1)
+and count the outliers with `borderdist = "mean"` and `borderdist = "max"`.
+`movMF::rmovMF()` takes `theta = kappa * mu`; the seeds `i + 150` mirror the Python
+`random_state = i + 150` (i = 0, ..., 499), but the random numbers themselves differ from scipy's.
+
 ```{r setup}
 # Install and load required packages
 if (!requireNamespace("devtools", quietly = TRUE)) {
@@ -20,48 +26,47 @@ library(movMF)
 library(sphericalDepth)
 source("fun.r")
 source("outlierscount.r")
+
+# Run n_sim Monte Carlo replicates of size n from a vMF(mu = (0, 0, 1), kappa) distribution
+# and record outlier counts under both "mean" and "max" bag-border distance summaries.
+simulate_outliers <- function(kappa, n_sim = 500, n = 1000) {
+  outliers_mean <- numeric(n_sim)
+  outliers_max <- numeric(n_sim)
+  for (i in 0:(n_sim - 1)) {
+    set.seed(i + 150)
+    # movMF parameterizes vMF by theta = kappa * mu
+    test <- rmovMF(n, theta = kappa * c(0, 0, 1))
+    outliers_mean[i + 1] <- outliers_count(test)
+    outliers_max[i + 1] <- outliers_count(test, borderdist = "max")
+  }
+  list(mean = outliers_mean, max = outliers_max)
+}
 ```
 
 ```{r sim_k1}
-outliers_list_k1_500_mean <- c()
-outliers_list_k1_500_max <- c()
-for (i in 1:500) {
-  set.seed(i + 150)
-  test <- rmovMF(1000, theta = c(0, 0, 1), kappa = 1)
-  outliers_list_k1_500_mean <- c(outliers_list_k1_500_mean, outliers_count(test))
-  outliers_list_k1_500_max <- c(outliers_list_k1_500_max, outliers_count(test, borderdist = "max"))
-}
+# Simulation for concentration parameter kappa = 1
+sim_k1 <- simulate_outliers(kappa = 1)
+outliers_list_k1_500_mean <- sim_k1$mean
+outliers_list_k1_500_max <- sim_k1$max
 ```
 
 ```{r sim_k3}
-outliers_list_k3_500_mean <- c()
-outliers_list_k3_500_max <- c()
-for (i in 1:500) {
-  set.seed(i + 150)
-  test <- rmovMF(1000, theta = c(0, 0, 1), kappa = 3)
-  outliers_list_k3_500_mean <- c(outliers_list_k3_500_mean, outliers_count(test))
-  outliers_list_k3_500_max <- c(outliers_list_k3_500_max, outliers_count(test, borderdist = "max"))
-}
+# Simulation for concentration parameter kappa = 3
+sim_k3 <- simulate_outliers(kappa = 3)
+outliers_list_k3_500_mean <- sim_k3$mean
+outliers_list_k3_500_max <- sim_k3$max
 ```
 
 ```{r sim_k5}
-outliers_list_k5_500_mean <- c()
-outliers_list_k5_500_max <- c()
-for (i in 1:500) {
-  set.seed(i + 150)
-  test <- rmovMF(1000, theta = c(0, 0, 1), kappa = 5)
-  outliers_list_k5_500_mean <- c(outliers_list_k5_500_mean, outliers_count(test))
-  outliers_list_k5_500_max <- c(outliers_list_k5_500_max, outliers_count(test, borderdist = "max"))
-}
+# Simulation for concentration parameter kappa = 5
+sim_k5 <- simulate_outliers(kappa = 5)
+outliers_list_k5_500_mean <- sim_k5$mean
+outliers_list_k5_500_max <- sim_k5$max
 ```
 
 ```{r sim_k05}
-outliers_list_k05_500_mean <- c()
-outliers_list_k05_500_max <- c()
-for (i in 1:500) {
-  set.seed(i + 150)
-  test <- rmovMF(1000, theta = c(0, 0, 1), kappa = 0.5)
-  outliers_list_k05_500_mean <- c(outliers_list_k05_500_mean, outliers_count(test))
-  outliers_list_k05_500_max <- c(outliers_list_k05_500_max, outliers_count(test, borderdist = "max"))
-}
+# Simulation for concentration parameter kappa = 0.5
+sim_k05 <- simulate_outliers(kappa = 0.5)
+outliers_list_k05_500_mean <- sim_k05$mean
+outliers_list_k05_500_max <- sim_k05$max
 ```

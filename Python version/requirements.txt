@@ -3,7 +3,7 @@ numpy
 plotly
 rpy2.robjects
 scipy
-kaleido==0.1.0.post1
+kaleido
 pillow
 geopandas
 shapely

@@ -73,6 +73,20 @@ def points_on_semicircle(point1, point2, num_points):
 
 
 def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", res=500):
+    """
+    Counts the number of spherical bagplot outliers (points lying outside the loop).
+
+    Args:
+        data (array-like): 2D array of shape (n, 3) with points (x, y, z) on the unit sphere.
+        weights (array-like, optional): Weights for each data point. Defaults to equal weights of 1.
+        dist (str): Distance metric ("arc", "cos", or "chord") for kappa estimation and loop scaling.
+        a (float): Target probability mass inside the loop under the reference distribution.
+        borderdist (str): Summary of center-to-bag-border distance ("mean" or "max").
+        res (int): Grid resolution used to approximate the sphere and great-circle semicircles.
+
+    Returns:
+        int: Number of data points strictly outside the loop.
+    """
     data = np.asarray(data)
     # x, y and z values from the data
     data_x = data[:, 0]
@@ -86,6 +100,7 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
     robjects.globalenv['y'] = fv_y
     robjects.globalenv['z'] = fv_z
 
+    # Default to uniform weights if none are provided
     if weights is None:
         weights = np.ones(len(data))
     weights = np.asarray(weights)
@@ -96,24 +111,29 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
     datadepth = robjects.r("ahD(data,weights)")
     # finding the depth of the border of the bag
     borderdepth = np.median(datadepth)
+    # Only points with depth below the median (outside the bag) can be outliers
     nonbagpoints= [data[i] for i in range(len(data_x)) if datadepth[i] < borderdepth]
+    # Group points by their depth value to find the deepest point(s) as the bagplot center
     datadict = dict()
     for key in datadepth:
         datadict[key] = []
         indices = [i for i, x in enumerate(datadepth) if x == key]
         for i in indices:
             datadict[key].append(data[i])
+    # Use the unique deepest point, or the normalized mean if multiple points tie for maximal depth
     if len(datadict[max(datadepth)]) == 1:
         mid = datadict[max(datadepth)][0]
     else:
         midmean = np.mean(datadict[max(datadepth)], axis=0)
         mid = midmean / np.linalg.norm(midmean)
 
+    # Generate a res x res spherical grid (phi: polar angle, theta: azimuth)
     phi, theta = np.mgrid[0:np.pi:res * 1j, 0:2 * np.pi:res * 1j]
     x_sphere = np.sin(phi) * np.cos(theta)
     y_sphere = np.sin(phi) * np.sin(theta)
     z_sphere = np.cos(phi)
 
+    # Rotate the spherical grid so its north pole (phi=0) aligns with the bagplot center `mid`
     rotation_matrix = fun.ortho_matrix(mid)
 
     x_sphere_rotated = (rotation_matrix[0, 0] * x_sphere +
@@ -128,6 +148,7 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
                         rotation_matrix[2, 1] * y_sphere +
                         rotation_matrix[2, 2] * z_sphere)
 
+    # Classify each grid point as inside the bag (1) or outside (0) using R's ahD
     surface_colors_data = x_sphere_rotated.copy()
     for i in range(len(x_sphere)):
         x_spherefv = FloatVector(x_sphere_rotated[i])
@@ -139,7 +160,7 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
         robjects.r("coords=cbind(x,y,z)")
         surface_colors_data[i] = np.where(np.array(robjects.r("ahD(data,weights,coords)")) > borderdepth,
                                           1, 0)
-    # finding the borders of the bag
+    # finding the borders of the bag (last row inside the bag along each meridian column)
     borders = []
     for i in range(len(x_sphere_rotated)):
         borders.append([np.where(surface_colors_data[:, i] == 0)[0][0] - 1, i])
@@ -155,11 +176,12 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
             else:
                 middist[i, j] = fun.chorddist([x_sphere_rotated[i, j], y_sphere_rotated[i, j], z_sphere_rotated[i, j]],
                                               mid)
-    # finding the maximal distance from the center of the bagplot to the border of the bag
+    # finding the maximal or mean distance from the center of the bagplot to the border of the bag
     if borderdist == "max":
         borderd = max([middist[b[0], b[1]] for b in borders])
     if borderdist == "mean":
         borderd = np.mean([middist[b[0], b[1]] for b in borders])
+    # Estimate kappa from borderd and compute the loop multiplying factor
     if dist == "arc":
         factor = fun.arcMF(fun.kappaarc(borderd),a)
     elif dist == "cos":
@@ -169,8 +191,10 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
     else:
         print("Wrong format of dist")
         return
+    # Count how many non-bag points lie beyond the loop along their respective great-circle semicircles
     num_outliers=0
     for point in nonbagpoints:
+        # Build a semicircle from `mid` passing through `point` to the antipode `-mid`
         grid = points_on_semicircle(point, mid, res)
         grid_xfv = FloatVector(grid[:,0])
         grid_yfv = FloatVector(grid[:,1])
@@ -179,9 +203,11 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
         robjects.globalenv['y'] = grid_yfv
         robjects.globalenv['z'] = grid_zfv
         robjects.r("coords=cbind(x,y,z)")
+        # Find where the semicircle exits the bag to determine the local bag border in this direction
         bagornot =np.where(np.array(robjects.r("ahD(data,weights,coords)")) >= borderdepth,1, 0)
         borderindex = np.where(bagornot == 0)[0][0] - 1
 
+        # Compute the local loop boundary distance `loopd` and the candidate point's distance `pointdist`
         if dist == "arc":
             borderd = fun.arcdist(grid[borderindex], mid)
             loopd = factor[0] * borderd
@@ -198,6 +224,7 @@ def outliers_count(data, weights=None, dist="arc", a=0.99, borderdist="mean", re
             print("Wrong format of dist")
             return
 
+        # A point strictly beyond the loop boundary is counted as an outlier
         if pointdist>loopd:
             num_outliers+=1
 
